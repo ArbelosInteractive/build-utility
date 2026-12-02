@@ -46,7 +46,7 @@ export class Promotions {
   }
   importCodes(id, platform, codes) {
     if (!['apple','google'].includes(platform) || !this.db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id)) throw new Error('Unknown campaign/platform');
-    const normalized = codes.map(c => c.trim()).filter(Boolean);
+    const normalized = codes.map(c => c.trim().toUpperCase()).filter(Boolean);
     if (normalized.some(c => !/^[A-Za-z0-9-]{3,128}$/.test(c))) throw new Error('Import one raw platform code per line, without CSV headers');
     this.db.exec('BEGIN IMMEDIATE');
     try {

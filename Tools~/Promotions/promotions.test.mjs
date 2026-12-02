@@ -62,7 +62,8 @@ test('rate limiting and malformed configuration fail closed',t=>{
   assert.throws(()=>p.importCodes('test-event','apple',['<bad>']),/raw platform code/);
 });
 test('platform codes cannot be reused in a second campaign',t=>{
-  const p=setup(t); p.importCodes('test-event','apple',['APPLE1','APPLE1']);
+  const p=setup(t); p.importCodes('test-event','apple',['APPLE1','apple1']);
+  assert.equal(p.report()[0].appleRemaining,1);
   p.configure({...config(),id:'second-event',code:'SECOND'});
   assert.equal(p.importCodes('second-event','apple',['APPLE1']),0);
 });
