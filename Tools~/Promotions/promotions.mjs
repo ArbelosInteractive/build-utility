@@ -16,7 +16,10 @@ export class Promotions {
         PRIMARY KEY(platform,code));
       CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY, campaign TEXT NOT NULL, account TEXT NOT NULL,
         platform TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(campaign,account));
-      CREATE TABLE IF NOT EXISTS attempts(account TEXT PRIMARY KEY, starts INTEGER NOT NULL, count INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS attempts(account TEXT PRIMARY KEY, starts INTEGER NOT NULL, count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS redemptions(claim TEXT PRIMARY KEY, platform TEXT NOT NULL,
+        transaction_hash TEXT NOT NULL, product TEXT NOT NULL, completed INTEGER NOT NULL,
+        UNIQUE(platform,transaction_hash));`);
   }
   close() { this.db.close(); }
   hash(code) { return createHmac('sha256', this.secret).update(String(code).trim().toUpperCase()).digest('hex'); }
@@ -109,8 +112,39 @@ export class Promotions {
   report() {
     return this.db.prepare(`SELECT c.id, c.config,
       (SELECT COUNT(*) FROM claims WHERE campaign=c.id) AS reservations,
+      (SELECT COUNT(*) FROM redemptions r JOIN claims cl ON cl.id=r.claim WHERE cl.campaign=c.id) AS completed,
       (SELECT COUNT(*) FROM codes WHERE campaign=c.id AND platform='apple' AND claim IS NULL) AS appleRemaining,
       (SELECT COUNT(*) FROM codes WHERE campaign=c.id AND platform='google' AND claim IS NULL) AS googleRemaining
       FROM campaigns c`).all().map(({config,...row}) => ({...row,enabled:JSON.parse(config).enabled}));
+  }
+
+  status(account, campaignId) {
+    if (!account) deny(401,'Sign in to check a promotion.');
+    const row = this.db.prepare(`SELECT c.id AS claimId,c.campaign AS campaignId,c.platform,
+      c.created AS reservedAt,r.completed AS completedAt FROM claims c
+      LEFT JOIN redemptions r ON r.claim=c.id WHERE c.account=? AND c.campaign=?`).get(account,campaignId);
+    return row ? {...row,state:row.completedAt == null ? 'reserved' : 'redeemed'}
+      : {campaignId,state:'unclaimed'};
+  }
+
+  // TRUSTED BACKEND ONLY: call after receipt validation AND durable entitlement grant.
+  // Never pass client assertions here or expose this method as a public HTTP route.
+  recordVerifiedRedemption({account,claimId,platform,productId,transactionId}) {
+    if ([account,claimId,platform,productId,transactionId].some(x => typeof x !== 'string' || !x.trim()))
+      deny(400,'Missing verified transaction identity.');
+    const transactionHash=createHmac('sha256',this.secret).update('transaction:'+transactionId).digest('hex');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const claim=this.db.prepare('SELECT * FROM claims WHERE id=? AND account=?').get(claimId,account);
+      if (!claim) deny(404,'Reservation not found.');
+      const c=JSON.parse(this.db.prepare('SELECT config FROM campaigns WHERE id=?').get(claim.campaign).config);
+      if (claim.platform !== platform || c[platform]?.productId !== productId) deny(409,'Transaction does not match reservation.');
+      const existing=this.db.prepare('SELECT * FROM redemptions WHERE claim=? OR (platform=? AND transaction_hash=?)').all(claimId,platform,transactionHash);
+      if (existing.length && (existing.length !== 1 || existing[0].claim !== claimId || existing[0].transaction_hash !== transactionHash))
+        deny(409,'Transaction or reservation already completed.');
+      if (!existing.length) this.db.prepare('INSERT INTO redemptions VALUES(?,?,?,?,?)').run(claimId,platform,transactionHash,productId,this.clock());
+      this.db.exec('COMMIT');
+      return this.status(account,claim.campaign);
+    } catch(e) { this.db.exec('ROLLBACK'); throw e; }
   }
 }

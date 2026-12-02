@@ -61,3 +61,36 @@ The claim window and content lifetime are different. Permanent wrestlers/stories
 5. Verify claimed stories/events actually exist and their map notifications use the game's existing toast system.
 
 Local tests do not replace store approval, mobile sandbox purchases or deployment. No backend is deployed by importing this package.
+
+## Server redemption tracking (prepared December 2, 2026)
+
+The SQLite migration preserves existing reservations and adds a redemptions ledger.
+An authenticated POST /promotions/status with {ticket,campaignId} returns unclaimed,
+reserved or redeemed for the account derived from the verified PlayFab ticket. Client
+account fields are ignored. Status works after campaign expiry and on either platform;
+it does not return marketplace codes, transaction identifiers or another account's data.
+
+Backend integration contract:
+1. Validate the marketplace transaction and bind it to the authenticated PlayFab account.
+2. Look up the reservation and verify the campaign's platform/product mapping.
+3. Durably grant the configured entitlements with an idempotency key based on the verified
+   marketplace transaction. Persist a retry/outbox job before acknowledging the purchase.
+4. From trusted server code, call Promotions.recordVerifiedRedemption with
+   {account,claimId,platform,productId,transactionId}. Never accept these as verified merely
+   because a client supplied them. Use the original stable purchase transaction identity.
+5. Retry the same completion after crashes. A duplicate succeeds without another record;
+   replay against another account/claim or a mismatched product/platform fails.
+
+This method records confirmed delivery; it does NOT validate receipts or grant items.
+There is deliberately no public completion/reset endpoint. Backend receipt validation,
+account binding and grant integration still need wiring by the backend owner. A platform
+code can be shared externally: code issuance alone does not prove who redeemed it.
+Reports now distinguish reservations from completed deliveries. Completion is accepted
+past campaign expiry for a valid prior reservation. Refund/revocation handling remains
+with the entitlement backend; this ledger records historical delivery, not current ownership.
+
+Deploy one service against persistent local SQLite storage, retain the stable hash key,
+and back up the database with SQLite's online backup mechanism. Do not run replicas with
+separate databases or put the WAL database on a network filesystem. Use a shared transactional
+SQL implementation before scaling to multiple hosts. Client test resets must never erase
+these records. Changes are prepared in the shared package source, not deployed or published.

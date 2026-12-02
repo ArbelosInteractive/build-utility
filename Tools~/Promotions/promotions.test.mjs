@@ -92,3 +92,49 @@ test('HTTP derives account identity from authentication and rejects invalid requ
   assert.equal(first.claimId,second.claimId); assert.equal(p.report()[0].reservations,1);
   assert.equal(p.db.prepare('SELECT account FROM claims').get().account,'actual-account');
 });
+
+test('verified completion binds account, platform, product and unique transaction; retries are idempotent',t=>{
+  const p=setup(t); p.importCodes('test-event','google',['CODE1','CODE2']);
+  const a=p.resolve('a','TSWLIVE','google',true), b=p.resolve('b','TSWLIVE','google',true);
+  const receipt={account:'a',claimId:a.claimId,platform:'google',productId:'wrestler_test',transactionId:'verified-transaction'};
+  assert.equal(p.status('a','test-event').state,'reserved');
+  for(const override of [{account:'b'},{platform:'apple'},{productId:'wrong'}])
+    assert.throws(()=>p.recordVerifiedRedemption({...receipt,...override}));
+  const first=p.recordVerifiedRedemption(receipt);
+  assert.equal(first.state,'redeemed');
+  assert.deepEqual(p.recordVerifiedRedemption(receipt),first);
+  assert.throws(()=>p.recordVerifiedRedemption({...receipt,account:'b',claimId:b.claimId}),/already completed/);
+  assert.throws(()=>p.recordVerifiedRedemption({...receipt,transactionId:'second'}),/already completed/);
+  assert.equal(p.report()[0].completed,1);
+  assert.equal(p.status('stranger','test-event').state,'unclaimed');
+});
+
+test('completion survives restart and accepts delayed verified grants after expiry',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'dlc-redemption-')); const path=join(dir,'db.sqlite'); let p;
+  try {
+    p=new Promotions(path,key,()=>now); p.configure(config()); p.importCodes('test-event','apple',['APPLE1']);
+    const {claimId}=p.resolve('a','TSWLIVE','apple',true); p.close();
+    p=new Promotions(path,key,()=>now+86400000);
+    p.recordVerifiedRedemption({account:'a',claimId,platform:'apple',productId:'wrestler_test',transactionId:'verified-late'});
+    p.close(); p=new Promotions(path,key);
+    assert.equal(p.status('a','test-event').state,'redeemed');
+  } finally {p?.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('HTTP status is account scoped and simultaneous retries reserve once',async t=>{
+  const p=setup(t); p.importCodes('test-event','google',['CODE1','CODE2']);
+  const server=createPromotionServer(p,async ticket=>ticket==='valid'?'a':ticket==='other'?'b':null);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const send=(route,body)=>fetch(`http://127.0.0.1:${server.address().port}/promotions/${route}`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const results=await Promise.all(Array.from({length:8},async()=>{
+    const response=await send('claim',{ticket:'valid',code:'TSWLIVE',platform:'google'});
+    assert.equal(response.status,200);return response.json();
+  }));
+  assert.equal(new Set(results.map(r=>r.claimId)).size,1);
+  const status=await (await send('status',{ticket:'other',account:'a',campaignId:'test-event'})).json();
+  assert.equal(status.state,'unclaimed'); assert.equal(status.claimId,undefined);
+  assert.equal((await send('status',{ticket:'bad',campaignId:'test-event'})).status,401);
+  assert.equal((await send('complete',{ticket:'valid',claimId:results[0].claimId})).status,404);
+});
