@@ -56,7 +56,8 @@ public static class DlcCloudBuild
         if (new[] { "TENANT_ID", "CLIENT_ID", "CLIENT_SECRET" }.Any(n => Env("DLC_AZURE_" + n) == null && Env("AZURE_" + n) == null && Env(n) == null))
             Fail("Set TENANT_ID, CLIENT_ID and CLIENT_SECRET (or DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID, DLC_AZURE_CLIENT_SECRET) in this " +
                  "build configuration's environment variables: a service principal with Storage Blob Data Contributor on the staging container.");
-        settings.pythonExecutable = PreparePython();
+        string python = PreparePython();
+        settings.pythonExecutable = python;
 
         // 1. Releases
         var releases = Releases();
@@ -79,9 +80,17 @@ public static class DlcCloudBuild
         }
         else Say("Nothing is published for this version yet: full build.");
 
+        var releasePaths = releases.Select(AssetDatabase.GetAssetPath).ToList();
         var (built, report) = DlcAddressablesBuild.BuildNow(releases, baseline);
         if (!built) Fail(report);
         Say(report);
+
+        // The Addressables build unloads loaded assets, which leaves the references taken before it dead (they then
+        // read as null and the export sees no releases). Load the releases and settings again.
+        releases = releasePaths.Select(AssetDatabase.LoadAssetAtPath<DlcRelease>).ToList();
+        if (releases.Any(r => !r)) Fail("Couldn't reload the releases after the Addressables build.");
+        settings = Settings();
+        settings.pythonExecutable = python;
 
         // 3. Export, CRCs, publish
         var export = DlcContentExport.Export(releases, settings, false);
@@ -133,6 +142,7 @@ public static class DlcCloudBuild
         if (assets.Count != 1) Fail($"Found {assets.Count} DlcPublishingSettings assets; keep exactly one.");
         var settings = Object.Instantiate(assets[0]);
         settings.name = assets[0].name;
+        settings.hideFlags = HideFlags.DontUnloadUnusedAsset;
         settings.accountName = Env("DLC_STORAGE_ACCOUNT") ?? settings.accountName;
         settings.container = Env("DLC_STORAGE_CONTAINER") ?? settings.container;
         if (string.IsNullOrWhiteSpace(settings.accountName) || string.IsNullOrWhiteSpace(settings.container))
