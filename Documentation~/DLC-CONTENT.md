@@ -123,7 +123,7 @@ Environment variables for the configuration:
 
 | Variable | |
 |---|---|
-| `DLC_AZURE_TENANT_ID`, `DLC_AZURE_CLIENT_ID`, `DLC_AZURE_CLIENT_SECRET` | Required. A service principal with **Storage Blob Data Contributor** on the staging container. publish_dlc.py uses them instead of the Azure CLI user. |
+| `DLC_AZURE_TENANT_ID`, `DLC_AZURE_CLIENT_ID`, `DLC_AZURE_CLIENT_SECRET` | Required. A service principal with **Storage Blob Data Contributor** on the staging container. publish_dlc.py uses them instead of the Azure CLI user. `TENANT_ID`, `CLIENT_ID`, `CLIENT_SECRET` (or `AZURE_*`) also work, as for restoring. |
 | `DLC_CLOUD_DRY_RUN=1` | Build and export, then a publish dry run: nothing is uploaded. Use it for the first run. |
 | `DLC_RELEASES` | Comma-separated release IDs to build instead of every release. |
 | `DLC_SKIP_GAME_DATA=1` | Don't publish the game data. |

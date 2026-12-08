@@ -63,7 +63,7 @@ holds the same draft, so products don't skip version numbers.
 --progress prints "@@progress {json}" lines on stdout for the Unity window (not written to the log).
 
 Sign-in: the current Azure CLI user (`az login`), who needs "Storage Blob Data Contributor" on the account. When
-DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID and DLC_AZURE_CLIENT_SECRET (or AZURE_*) are set, it signs in as that
+DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID and DLC_AZURE_CLIENT_SECRET (or AZURE_*, or TENANT_ID, CLIENT_ID, CLIENT_SECRET) are set, it signs in as that
 service principal instead (Unity Cloud Build, see DlcCloudBuild).
 Install: pip install azure-identity azure-storage-blob
 Usage:   python publish_dlc.py publish --staging <export dir> --account-url https://<acct>.blob.core.windows.net --dry-run
@@ -131,13 +131,15 @@ def dumps(obj):
 
 # --------------------------------------------------------------------------------------- storage
 
-SERVICE_PRINCIPAL_VARS = (("DLC_AZURE_TENANT_ID", "AZURE_TENANT_ID"), ("DLC_AZURE_CLIENT_ID", "AZURE_CLIENT_ID"),
-                          ("DLC_AZURE_CLIENT_SECRET", "AZURE_CLIENT_SECRET"))
+# Each value is read from the first name that's set, the same names DlcPlayerContent.RestoreForCloudBuild accepts.
+SERVICE_PRINCIPAL_VARS = (("DLC_AZURE_TENANT_ID", "AZURE_TENANT_ID", "TENANT_ID"),
+                          ("DLC_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CLIENT_ID"),
+                          ("DLC_AZURE_CLIENT_SECRET", "AZURE_CLIENT_SECRET", "CLIENT_SECRET"))
 
 
 def service_principal():
-    """(tenant, client id, secret) from DLC_AZURE_* (or AZURE_*), None when none are set. Used by Unity Cloud Build."""
-    values = [os.environ.get(a, "").strip() or os.environ.get(b, "").strip() for a, b in SERVICE_PRINCIPAL_VARS]
+    """(tenant, client id, secret) from DLC_AZURE_*, AZURE_* or TENANT_ID / CLIENT_ID / CLIENT_SECRET; None when none are set."""
+    values = [next((os.environ[n].strip() for n in names if os.environ.get(n, "").strip()), "") for names in SERVICE_PRINCIPAL_VARS]
     if not any(values):
         return None
     if not all(values):

@@ -141,6 +141,9 @@ class PublishTests(unittest.TestCase):
             del p.os.environ["AZURE_CLIENT_SECRET"]
             with self.assertRaises(p.PublishError):
                 p.service_principal()
+            # The plain names the restore step accepts work too; DLC_AZURE_* wins when both are set.
+            p.os.environ.update({"TENANT_ID": "t2", "CLIENT_ID": "c2", "CLIENT_SECRET": "s2"})
+            self.assertEqual(("t", "c", "s2"), p.service_principal())
         finally:
             for n in names:
                 p.os.environ.pop(n, None)

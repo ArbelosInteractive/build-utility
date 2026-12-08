@@ -28,8 +28,8 @@ using Object = UnityEngine.Object;
 /// configuration's own Addressables build and "Build Addressables on Player Build".</para>
 ///
 /// <para>Environment variables:
-/// DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID, DLC_AZURE_CLIENT_SECRET (required): a service principal with Storage
-/// Blob Data Contributor on the staging container.
+/// DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID, DLC_AZURE_CLIENT_SECRET, or TENANT_ID, CLIENT_ID, CLIENT_SECRET as for
+/// RestoreForCloudBuild (required): a service principal with Storage Blob Data Contributor on the staging container.
 /// DLC_CLOUD_DRY_RUN=1: build and export, then a publish dry run that uploads nothing.
 /// DLC_RELEASES: comma-separated release IDs to build, instead of every release.
 /// DLC_SKIP_GAME_DATA=1: don't publish the game data.
@@ -53,9 +53,9 @@ public static class DlcCloudBuild
             (dryRun ? "  (DRY RUN: nothing is uploaded)" : ""));
 
         // Without all three, publish_dlc.py would fall back to the Azure CLI user, and nobody is signed in on a build machine.
-        if (new[] { "TENANT_ID", "CLIENT_ID", "CLIENT_SECRET" }.Any(n => Env("DLC_AZURE_" + n) == null && Env("AZURE_" + n) == null))
-            Fail("Set DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID and DLC_AZURE_CLIENT_SECRET in this build configuration's " +
-                 "environment variables: a service principal with Storage Blob Data Contributor on the staging container.");
+        if (new[] { "TENANT_ID", "CLIENT_ID", "CLIENT_SECRET" }.Any(n => Env("DLC_AZURE_" + n) == null && Env("AZURE_" + n) == null && Env(n) == null))
+            Fail("Set TENANT_ID, CLIENT_ID and CLIENT_SECRET (or DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID, DLC_AZURE_CLIENT_SECRET) in this " +
+                 "build configuration's environment variables: a service principal with Storage Blob Data Contributor on the staging container.");
         settings.pythonExecutable = PreparePython();
 
         // 1. Releases
