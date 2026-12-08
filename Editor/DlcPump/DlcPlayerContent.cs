@@ -150,6 +150,21 @@ public static class DlcPlayerContent
                   (crcs >= 0 ? $"; {crcs} CRC(s) written to GameAddressableData." : "; no GameAddressableData in Resources, CRCs skipped."));
     }
 
+    /// <summary>
+    /// Writes the CRCs from a package made by <see cref="Write"/> to the GameAddressableData asset, as
+    /// <see cref="RestoreForCloudBuild"/> does. For a player built from a local Addressables build (<see cref="DlcCloudBuild"/>).
+    /// Returns how many were written, or -1 when there's no GameAddressableData in Resources.
+    /// </summary>
+    public static int WriteCrcsFromPackage(string zipPath)
+    {
+        using (var zip = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read))
+        {
+            var entry = zip.GetEntry(ManifestName) ?? throw new BuildFailedException($"{zipPath} has no {ManifestName}.");
+            using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+                return WriteCrcs(JObject.Parse(reader.ReadToEnd())["crc"] as JArray);
+        }
+    }
+
     static int WriteCrcs(JArray crc)
     {
         var data = AssetDatabase.FindAssets("t:" + nameof(GameAddressableData)).Select(AssetDatabase.GUIDToAssetPath)

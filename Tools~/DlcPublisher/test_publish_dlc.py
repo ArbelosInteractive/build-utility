@@ -113,6 +113,40 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(["v2", "v1"], jazz["versions"])
         self.assertNotIn("Android/1.4.0/wrestler_x/v2/product.json", self.store.blobs)
 
+    def test_skip_unchanged_keeps_unchanged_products(self):
+        stage = self.export({"wrestler_jazz": ["Jazz/Main"], "wrestler_x": ["X/Main"]})
+        self.assertEqual(0, self.run_cmd("publish", "--staging", str(stage)))
+        # Rebuilt: jazz gains a key, x is the same apart from the catalog build (v1 came from an older build).
+        live = "Android/1.4.0/wrestler_x/v1/product.json"
+        doc = json.loads(self.store.blobs[live][0])
+        doc["catalogBuild"] = "old999"
+        self.store.blobs[live] = (json.dumps(doc).encode(), "e-old")
+        stage2 = self.export({"wrestler_jazz": ["Jazz/Main", "Jazz/Alt"], "wrestler_x": ["X/Main"]})
+        self.assertEqual(0, self.run_cmd("publish", "--staging", str(stage2), "--skip-unchanged"))
+        idx = {e["productId"]: e for e in self.index()["products"]}
+        self.assertEqual("v2", idx["wrestler_jazz"]["current"])
+        self.assertEqual("v1", idx["wrestler_x"]["current"])
+        self.assertNotIn("Android/1.4.0/wrestler_x/v2/product.json", self.store.blobs)
+        # Without the flag every product gets a new version, as before.
+        self.assertEqual(0, self.run_cmd("publish", "--staging", str(stage2)))
+        self.assertIn("Android/1.4.0/wrestler_x/v2/product.json", self.store.blobs)
+
+    def test_service_principal_from_environment(self):
+        names = [n for pair in p.SERVICE_PRINCIPAL_VARS for n in pair]
+        saved = {n: p.os.environ.pop(n, None) for n in names}
+        try:
+            self.assertIsNone(p.service_principal())
+            p.os.environ.update({"DLC_AZURE_TENANT_ID": "t", "DLC_AZURE_CLIENT_ID": "c", "AZURE_CLIENT_SECRET": "s"})
+            self.assertEqual(("t", "c", "s"), p.service_principal())
+            del p.os.environ["AZURE_CLIENT_SECRET"]
+            with self.assertRaises(p.PublishError):
+                p.service_principal()
+        finally:
+            for n in names:
+                p.os.environ.pop(n, None)
+                if saved[n] is not None:
+                    p.os.environ[n] = saved[n]
+
     def test_dry_run_writes_nothing(self):
         stage = self.export({"wrestler_jazz": ["Jazz/Main"]})
         self.assertEqual(0, self.run_cmd("publish", "--staging", str(stage), "--dry-run"))

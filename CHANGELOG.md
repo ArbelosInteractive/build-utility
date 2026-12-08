@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Add `DlcCloudBuild.BuildAndPublishStaging`, a Unity Cloud Build pre-export that builds the DLC and publishes it to staging: validates every DlcRelease (or `DLC_RELEASES`), makes a full Addressables build when nothing is published for the platform and app version, or a content update from the stored baseline when a catalog is (never a full rebuild of a published version), exports, writes the CRCs to GameAddressableData, publishes the content and the game data, and lets the player ship that output. Signs in with a service principal (`DLC_AZURE_*`); `DLC_CLOUD_DRY_RUN=1` uploads nothing. Python packages go in a virtual environment in Library/DlcCloudPython. Promote to production stays manual.
+- publish_dlc.py signs in as a service principal when `DLC_AZURE_TENANT_ID`, `DLC_AZURE_CLIENT_ID` and `DLC_AZURE_CLIENT_SECRET` (or `AZURE_*`) are set, else as the Azure CLI user as before. New `publish --skip-unchanged` keeps products whose manifest matches the live version instead of publishing a new version with the same content.
+- `DlcAddressablesBuild.BuildNow` runs the same checks and build as `Queue` straight away, for batch mode. `DlcPlayerContent.WriteCrcsFromPackage` writes a package's CRCs to GameAddressableData.
+
 ## [1.0.60] - 2026-11-03
 
 - Apple and Google Play uploads now make each product available in every country, including ones the stores add later. Google: the US price is converted with Google's `pricing:convertRegionPrices` (the Play Console's suggested local prices), listed regions keep their own price, and `newRegionsConfig` covers new regions; each product needs a US price in USD. Apple: availability lists every territory from `/v1/territories` with `availableInNewTerritories`; prices already come from the base territory (Apple's equalized prices). `--listed-regions-only` in upload_all.py (`--listed-regions-only` / `--listed-territories-only` in the Google / Apple scripts, a tick box in DLC Store Export) keeps the exported territories and regions only.

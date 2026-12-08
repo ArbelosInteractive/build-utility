@@ -62,7 +62,9 @@ holds the same draft, so products don't skip version numbers.
 
 --progress prints "@@progress {json}" lines on stdout for the Unity window (not written to the log).
 
-Sign-in: the current Azure CLI user (`az login`), who needs "Storage Blob Data Contributor" on the account.
+Sign-in: the current Azure CLI user (`az login`), who needs "Storage Blob Data Contributor" on the account. When
+DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID and DLC_AZURE_CLIENT_SECRET (or AZURE_*) are set, it signs in as that
+service principal instead (Unity Cloud Build, see DlcCloudBuild).
 Install: pip install azure-identity azure-storage-blob
 Usage:   python publish_dlc.py publish --staging <export dir> --account-url https://<acct>.blob.core.windows.net --dry-run
          python publish_dlc.py publish --staging <export dir> --account-url ... --product wrestler_jazz
@@ -76,6 +78,7 @@ import codecs
 import datetime
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -128,6 +131,31 @@ def dumps(obj):
 
 # --------------------------------------------------------------------------------------- storage
 
+SERVICE_PRINCIPAL_VARS = (("DLC_AZURE_TENANT_ID", "AZURE_TENANT_ID"), ("DLC_AZURE_CLIENT_ID", "AZURE_CLIENT_ID"),
+                          ("DLC_AZURE_CLIENT_SECRET", "AZURE_CLIENT_SECRET"))
+
+
+def service_principal():
+    """(tenant, client id, secret) from DLC_AZURE_* (or AZURE_*), None when none are set. Used by Unity Cloud Build."""
+    values = [os.environ.get(a, "").strip() or os.environ.get(b, "").strip() for a, b in SERVICE_PRINCIPAL_VARS]
+    if not any(values):
+        return None
+    if not all(values):
+        raise PublishError("Set all three of DLC_AZURE_TENANT_ID, DLC_AZURE_CLIENT_ID and DLC_AZURE_CLIENT_SECRET "
+                           "(a service principal), or none of them to sign in as the Azure CLI user.")
+    return tuple(values)
+
+
+def make_credential():
+    """The service principal from the environment when set (cloud builds), else the Azure CLI user (az login)."""
+    try:
+        from azure.identity import AzureCliCredential, ClientSecretCredential
+    except ImportError:
+        raise PublishError("Missing packages. Run: pip install azure-identity azure-storage-blob")
+    sp = service_principal()
+    return ClientSecretCredential(*sp) if sp else AzureCliCredential()
+
+
 class Conflict(Exception):
     """A create-only or If-Match write lost against another writer."""
 
@@ -137,11 +165,10 @@ class AzureStore:
 
     def __init__(self, account_url, container):
         try:
-            from azure.identity import AzureCliCredential
             from azure.storage.blob import BlobServiceClient
         except ImportError:
             raise PublishError("Missing packages. Run: pip install azure-identity azure-storage-blob")
-        self.credential = AzureCliCredential()
+        self.credential = make_credential()
         service = BlobServiceClient(account_url, credential=self.credential)
         self.container = service.get_container_client(container)
         try:
@@ -546,7 +573,14 @@ def check_catalog_name(store, run, prefix, catalog_name, allow_new_catalog):
     run.warn(message + " Publishing anyway because --allow-new-catalog was given; the old catalog is left in place.")
 
 
-def publish(store, run, staging, only, allow_new_catalog=False):
+def same_product(live, draft):
+    """True when a published product.json and an export's draft differ only in what every build changes
+    (version, publish time and catalog build), so publishing it again would add a version with the same content."""
+    ignore = ("version", "publishedUtc", "catalogBuild")
+    return {k: v for k, v in live.items() if k not in ignore} == {k: v for k, v in draft.items() if k not in ignore}
+
+
+def publish(store, run, staging, only, allow_new_catalog=False, skip_unchanged=False):
     staging, export = read_export(staging)
     platform, app_version = export["platform"], export["appVersion"]
     prefix = f"{platform}/{app_version}/"
@@ -571,6 +605,9 @@ def publish(store, run, staging, only, allow_new_catalog=False):
             live = store.read(f"{prefix}{pid}/{entry['current']}/product.json")
             if live is None:
                 run.warn(f"{pid}: products.json points at {entry['current']}, but its product.json is missing.")
+            elif skip_unchanged and resumed is None and same_product(json.loads(live[0].decode("utf-8")), doc):
+                run.say(f"  {pid}: unchanged, stays {entry['current']}")
+                continue
             else:
                 old_keys = set(json.loads(live[0].decode("utf-8")).get("keys", []))
                 removed = sorted(old_keys - set(doc["keys"]))
@@ -903,6 +940,9 @@ def main(argv=None, store_factory=AzureStore):
     p.add_argument("--allow-new-catalog", action="store_true",
                    help="publish even if the app-version folder already has a catalog with a different name "
                         "(only for a version that hasn't shipped)")
+    p.add_argument("--skip-unchanged", action="store_true",
+                   help="leave products whose manifest matches the live version as they are, instead of publishing "
+                        "a new version with the same content (bundles and the catalog are still uploaded)")
 
     p = sub.add_parser("rollback", help="point a product at an earlier version, or drop one")
     common(p)
@@ -971,7 +1011,7 @@ def main(argv=None, store_factory=AzureStore):
             promote(store, store_factory(args.account_url, args.to_container), run, args.platform, args.app_version,
                     args.product, args.allow_new_catalog)
         elif args.command == "publish":
-            publish(store, run, args.staging, args.product, args.allow_new_catalog)
+            publish(store, run, args.staging, args.product, args.allow_new_catalog, args.skip_unchanged)
         elif args.command == "check":
             run.say(f"OK: signed in and can read {args.account_url}/{args.container}.")
         elif args.command == "baseline":

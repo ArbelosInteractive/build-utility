@@ -108,6 +108,30 @@ The app then ships exactly the build whose catalog was published, so its built-i
 
 Cloud Build reads the storage account and staging container from the `DlcPublishingSettings` asset (or `DLC_STORAGE_ACCOUNT` / `DLC_STORAGE_CONTAINER`). To sign in, set `DLC_AZURE_TENANT_ID`, `DLC_AZURE_CLIENT_ID` and `DLC_AZURE_CLIENT_SECRET` in the build target's environment variables (`TENANT_ID`, `CLIENT_ID`, `CLIENT_SECRET` also work): a service principal with **Storage Blob Data Reader** on the staging container. With none set it reads anonymously, which works only if the container allows public read. A missing package fails the build: publish a build of that platform and app version first.
 
+### Building and publishing DLC in Cloud Build
+
+Instead of building on your machine, one Cloud Build configuration per platform can build the DLC, publish it to **staging** and ship the same output in its player. Set its pre-export method to `DlcCloudBuild.BuildAndPublishStaging` (in place of `DlcPlayerContent.RestoreForCloudBuild`). It:
+
+1. Validates every DlcRelease in the project, or only the release IDs in `DLC_RELEASES` (comma-separated). Any error fails the build before anything is built.
+2. Reads what's published for the platform and `PlayerSettings.bundleVersion`. Nothing yet: a **full build**. A catalog already: downloads the stored baseline and builds a **content update**, so installed players keep working. It never makes a full build of a version that already has a catalog; with no stored baseline it fails and you build that version's updates in DLC Publish.
+3. Exports, writes the CRCs to `GameAddressableData`, publishes to the staging container with `--skip-unchanged` (products whose manifest is unchanged keep their version), then publishes the game data. `DLC_SKIP_GAME_DATA=1` skips the game data.
+4. The player build continues with that Addressables output, so it matches what was just published.
+
+Promote to production stays manual in DLC Publish, after testing staging. Keep every other configuration on `RestoreForCloudBuild`, so only one build per platform publishes.
+
+Environment variables for the configuration:
+
+| Variable | |
+|---|---|
+| `DLC_AZURE_TENANT_ID`, `DLC_AZURE_CLIENT_ID`, `DLC_AZURE_CLIENT_SECRET` | Required. A service principal with **Storage Blob Data Contributor** on the staging container. publish_dlc.py uses them instead of the Azure CLI user. |
+| `DLC_CLOUD_DRY_RUN=1` | Build and export, then a publish dry run: nothing is uploaded. Use it for the first run. |
+| `DLC_RELEASES` | Comma-separated release IDs to build instead of every release. |
+| `DLC_SKIP_GAME_DATA=1` | Don't publish the game data. |
+| `DLC_PYTHON` | Python 3 to create the virtual environment with (default `python3`, or `python` on Windows). The packages are installed into `Library/DlcCloudPython` on the first run. |
+| `DLC_STORAGE_ACCOUNT`, `DLC_STORAGE_CONTAINER` | Override the DlcPublishingSettings asset. |
+
+As with restoring, turn off the configuration's own Addressables build and *Build Addressables on Player Build*. Every run uploads only what changed, but it rebuilds Addressables from scratch when the builder starts with an empty Library, so these builds take longer.
+
 ## One-time Azure setup
 
 1. **Storage account** (StorageV2). Under *Data protection*, turn on **Blob versioning** and **soft delete for blobs and containers** (for example, 30 days). Mistaken overwrites or deletes can then be recovered in the portal. The tools never configure this themselves.

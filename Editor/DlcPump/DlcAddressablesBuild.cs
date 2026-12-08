@@ -107,6 +107,32 @@ public static class DlcAddressablesBuild
     /// </summary>
     public static string Queue(IList<DlcRelease> releases, string baselinePath, Action<bool, string> finished)
     {
+        string error = Prepare(releases, baselinePath, out var build);
+        if (error != null) return error;
+        Building = true;
+        EditorApplication.delayCall += () => build(finished);
+        return null;
+    }
+
+    /// <summary>
+    /// The same checks and build as <see cref="Queue"/>, run straight away instead of on the next editor tick, for
+    /// batch mode (Unity Cloud Build's pre-export, see <see cref="DlcCloudBuild"/>). Returns (succeeded, report).
+    /// </summary>
+    public static (bool ok, string report) BuildNow(IList<DlcRelease> releases, string baselinePath)
+    {
+        string error = Prepare(releases, baselinePath, out var build);
+        if (error != null) return (false, error);
+        bool ok = false;
+        string report = null;
+        Building = true;
+        build((succeeded, message) => { ok = succeeded; report = message; });
+        return (ok, report);
+    }
+
+    /// <summary>Checks, fingerprints and writes the manifest receipt. Returns an error, or null and the build to run.</summary>
+    static string Prepare(IList<DlcRelease> releases, string baselinePath, out Action<Action<bool, string>> build)
+    {
+        build = null;
         if (Building) return "A build is already running.";
         if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return "Stop Play mode and wait for scripts to compile first.";
         if (!DlcReleaseService.IsStorePlatform(EditorUserBuildSettings.activeBuildTarget))
@@ -136,8 +162,7 @@ public static class DlcAddressablesBuild
         DlcReleaseService.WriteNew(receipt + ".manifest.json", snapshot.ToString());
         string baseline = update ? Path.GetFullPath(baselinePath) : null;
         string baselineHash = update ? DlcReleaseService.Hash(File.ReadAllBytes(baseline)) : null;
-        Building = true;
-        EditorApplication.delayCall += () => Build(releases, receipt, snapshot, baseline, baselineHash, finished);
+        build = finished => Build(releases, receipt, snapshot, baseline, baselineHash, finished);
         return null;
     }
 

@@ -93,14 +93,17 @@ public static class DlcContentPublisher
     /// <param name="onLine">Each output line as it arrives, on a background thread.</param>
     /// <param name="onProgress">Each progress update, on a background thread.</param>
     /// <param name="cancel">Stops the script. Safe at any point: publish again to continue.</param>
+    /// <param name="skipUnchanged">Leave products whose manifest matches the live version as they are, instead of
+    /// publishing a new version with the same content (used by <see cref="DlcCloudBuild"/>).</param>
     public static Task<(int code, string output)> Publish(DlcPublishingSettings settings, string exportFolder, IEnumerable<string> products,
         bool dryRun, bool allowNewCatalog = false, Action<string> onLine = null, Action<DlcPublishProgress> onProgress = null,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, bool skipUnchanged = false)
     {
         var args = new List<string> { "publish", "--staging", exportFolder, "--progress" };
         var only = products?.ToList();
         if (only != null && only.Count > 0) { args.Add("--product"); args.AddRange(only); }
         if (allowNewCatalog) args.Add("--allow-new-catalog");
+        if (skipUnchanged) args.Add("--skip-unchanged");
         return Run(settings, args, dryRun, onLine, onProgress, cancel);
     }
 
