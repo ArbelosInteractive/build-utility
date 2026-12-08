@@ -51,6 +51,7 @@ public sealed class DlcManagerWindow : EditorWindow
             if (GUILayout.Button("Icon Studio")) DlcIconStudioWindow.Open();
             if (GUILayout.Button("DLC Publish")) DlcPublishWindow.Open();
             if (GUILayout.Button("Store Exports")) DlcStoreExportWindow.Open();
+            if (GUILayout.Button("Promotions")) DlcPromotionsWindow.Open();
         }
         using (new EditorGUILayout.HorizontalScope())
         {
