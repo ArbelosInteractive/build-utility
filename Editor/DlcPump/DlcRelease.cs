@@ -11,6 +11,8 @@ public sealed class DlcRelease : ScriptableObject
     public string releaseId = "new-release";
     [TextArea(3, 10)] public string notes;
     public List<string> productIds = new List<string>();
+    [Tooltip("A staging-only test release whose products aren't in the IAP catalog. The Cloud Build skips it; publish it by hand from DLC Publish.")]
+    public bool stagingTestOnly;
     public List<DlcReleaseContent> content = new List<DlcReleaseContent>();
 }
 

@@ -130,6 +130,13 @@ public static class DlcCloudBuild
             if (missing.Count > 0) Fail("DLC_RELEASES names release(s) that don't exist: " + string.Join(", ", missing));
             all = all.Where(r => wanted.Contains(r.releaseId)).ToList();
         }
+        else
+        {
+            // Staging-only test releases aren't store products, so they'd fail the catalog check; they're published by hand.
+            foreach (var skipped in all.Where(r => r.stagingTestOnly))
+                Debug.Log($"[DLC Cloud] Skipping staging test release {skipped.releaseId}; name it in DLC_RELEASES to include it.");
+            all = all.Where(r => !r.stagingTestOnly).ToList();
+        }
         if (all.Count == 0) Fail("No DlcRelease assets found.");
         return all.OrderBy(r => r.releaseId, StringComparer.Ordinal).ToList();
     }
