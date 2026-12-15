@@ -493,6 +493,16 @@ namespace Arbelos.BuildUtility.Runtime
 
                     Debug.Log($"[Addressables Downloader] Starting download for Key: {key}.");
                     AsyncOperationHandle downloadHandle = Addressables.DownloadDependenciesAsync(key);
+                    // Report this key's bytes as they arrive, so the bar moves during a large
+                    // key instead of only stepping when it finishes.
+                    while (!downloadHandle.IsDone)
+                    {
+                        var status = downloadHandle.GetDownloadStatus();
+                        float keyFraction = status.TotalBytes > 0 ? Mathf.Clamp01((float)status.DownloadedBytes / status.TotalBytes) : 0f;
+                        percentageDownloaded = Mathf.Min(99f, (numDownloaded + keyFraction) / Mathf.Max(1, numAssetBundlesToDownload) * 100f);
+                        onPercentageDownloaded?.Invoke(percentageDownloaded);
+                        await Task.Yield();
+                    }
                     await downloadHandle.Task;
 
                     if (downloadHandle.Status == AsyncOperationStatus.Succeeded)
