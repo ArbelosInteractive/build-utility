@@ -202,7 +202,10 @@ class AzureStore:
         return bytes(value) if value else b""
 
     def list(self, prefix):
-        return [b.name for b in self.container.list_blobs(name_starts_with=prefix)]
+        # The storage account has a hierarchical namespace, so folders are listed as empty blobs marked
+        # hdi_isfolder. They aren't files: skip them, or promote tries to copy every folder as a bundle.
+        return [b.name for b in self.container.list_blobs(name_starts_with=prefix, include=["metadata"])
+                if (b.metadata or {}).get("hdi_isfolder", "").lower() != "true"]
 
     def write(self, name, data, content_type, cache_control, create_only=False, etag=None, progress=None):
         """progress: optional callable(bytes_sent) while the upload runs."""
